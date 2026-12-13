@@ -174,11 +174,6 @@
   "# import/export. Neither parses as a classic script, so leave those as-is.": "# import/export。两者都按普通脚本解析不了，所以原样留着。",
   "# AppCache manifests stay plain for dynamic ESP32 version responses.": "# AppCache 清单保持明文，因为 ESP32 会动态返回版本。"
  },
- "pack/pack_payload.py": {
-  "\"\"\"Stage itsPLK/ps5-webkit-autoloader v0.7+ into host/packed.": "\"\"\"Stage q1378659137/ps5-webkit-autoloader v0.7+ into host/packed.",
-  "# 0.8.0 nests Wobkot inside the remote loader; older refs have nothing to fetch here.": "# 0.8.0 把 Wobkot 嵌进了 remote loader；更早的 ref 这里没有东西可抓。",
-  "release = json.loads(fetch(f\"https://api.github.com/repos/itsPLK/ps5-webkit-autoloader/releases/tags/{tag}\"))": "release = json.loads(fetch(f\"https://api.github.com/repos/q1378659137/ps5-webkit-autoloader/releases/tags/{tag}\"))"
- },
  "pack/externalize_autoloader.py": {
   "# Match upstream tools/build_standalone.py and protect script closing tags.": "# 与上游 tools/build_standalone.py 保持一致，并保护 script 的闭合标签。",
   "# A repeated run verifies extracted files instead of rewriting the page.": "# 重复运行只校验已抽出的文件，不再重写页面。",

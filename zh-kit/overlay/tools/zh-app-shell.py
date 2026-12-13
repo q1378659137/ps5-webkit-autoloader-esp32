@@ -67,7 +67,7 @@ RULES: list[tuple[str, str, str, str]] = [
     ("*/app.js", "literal", "// Presentation only: runs through the standalone builder's awaited --js hook.",
      "// 只负责表现层：由 standalone 构建器的 --js 钩子执行。"),
     ("*/app.js", "literal", "// Keep the actual console, payloads and exploit in this document.",
-     "// 真正的控制台、payload 和漏洞利用仍然留在本文档里。"),
+     "// 真正的控制台、payload 和漏洞利用仍留在本文档里。"),
     # ---- site.js：HUD 与日志前缀 ----
     ("*/src/site.js", "literal", "`FW ${hudState.fw}`", "`固件 ${hudState.fw}`"),
     ("*/src/site.js", "literal", "`Firmware: ${window.fw_str || \"detecting\"}`",

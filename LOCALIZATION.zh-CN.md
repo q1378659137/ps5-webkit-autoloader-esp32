@@ -678,3 +678,95 @@ git -C <上游克隆> submodule update --init --recursive --depth 1
 - 子模块照旧要带：`git submodule update --init --recursive --depth 1`
 
 zip：`out/ps5-webkit-autoloader-esp32-zh_v0.9.0_20261208.zip`
+
+## 16. 第六轮：payload 走到 0.9.1，本仓库上游未动（2026-12-13）
+
+这轮两边情况不同，按「以上游为准」分别处理：
+
+| 仓库 | 上游 HEAD | 处理 |
+| --- | --- | --- |
+| payload（`itsPLK`） | `8736bec`（v0.9.1） | 重克隆重放，见该仓库 `LOCALIZATION.zh-CN.md` §10 |
+| ESP32（`percdotdev`） | `4052989`（仍是 0.9.0） | 上游未变，只做**一致性验证**，不擅自改动 |
+
+### 16.1 本仓库的验证结果
+
+```
+relocalize --into 重放     385 个文件 0 差异（除 zh-kit / out / shots）
+check-i18n                 en 78 · es 78/78 · zh 78/78
+固件表 / 结构              0 drifted · --verify OK（UTF-8 + 无 BOM + CRLF）
+app 外壳                   0 条对不上
+串口自检                   通过
+刷写页渲染                 30/30
+PS5 侧页面                 17/17
+```
+
+34 条补丁、110 条注释、18 个 overlay 文件全部原样命中 —— 上游没动，套件就不用动。
+
+### 16.2 `host/packed` 后来被手动推进到 0.9.1
+
+写完本节当天（2026-12-13 傍晚），用户明确要求「先跟上 payload 0.9.1，保持我们的 fork，
+以后上游更新了再以上游为准」，于是手动重打包了一次 —— 做法、判据和会被覆盖的提醒都写在 §17。
+
+## 17. 手动把 `host/packed` 推进到 0.9.1（2026-12-13）
+
+**背景**：payload 上游出了 0.9.1（含批量拷贝），我们 fork 也发了 `v0.9.1` release；
+但 ESP32 上游还停在 `4052989`（0.9.0）。用户要求 ESP32 侧先跟上，且**继续用我们 fork 的 ELF**。
+
+### 17.1 打包怎么做
+
+`pack/pack_payload.py` 需要 git 元数据（子模块 `.git`、`git describe`、`git log`），
+而重建出来的本仓库没有 `.git`，所以骨架用「带 git 的上游克隆 + 把本地汉化文件盖上去」：
+
+```sh
+# 1) 骨架：带 git 与子模块的上游克隆，再把本地汉化文件覆盖进去（跳过 .git/out/zh-kit/third_party/build）
+git clone --depth 1 https://github.com/itsPLK/ps5-webkit-autoloader.git F:/daima/_pack
+git -C F:/daima/_pack submodule update --init --recursive --depth 1
+git -C F:/daima/_pack/third_party/ps5-webkit-remote-loader checkout -- .
+
+# 2) 依赖放到 build/deps/：elfldr v0.28-8e1af35、unified-autoloader v0.1.8-eb06156
+#    tools/download_deps.sh 里 `git -C <posix 路径>` 在本机取不到标签，会静默回退旧版，
+#    直接按 release 下载并校验 sha256 更稳。
+
+# 3) 打包（ELF 取自我们 fork 的 v0.9.1 release）+ 重放产物级对照
+python pack/pack_payload.py --web F:/daima/_pack --no-prepare
+python tools/zh-app-shell.py
+```
+
+`pack_payload.py` 本轮新增四处补丁（都已进 `PATCHES`，共 **34** 条）：
+`WKAL_INSTALLER_REPO`（可选仓库，默认仍是本 fork）、`--no-prepare`（Git 不在默认路径时跳过
+`prepare_tree`）、`--build-time`（页面与 manifest 取同一个时间）、以及 `# 0.8.0 nests Wobkot…`
+那条注释 —— 它原本在 `comments.json` 里，但该文件行数已变（280 vs 289），
+`refresh-zh-kit.py` 会跳过行数不等的文件，所以改由补丁表接管。
+
+### 17.2 结果（可核对）
+
+```
+host/packed/          69 个文件（原 66）
+cache.appcache        # WebKit Autoloader v0.9.1 (built 2026-12-10 14:14:57 UTC)
+index.html            WebKit Autoloader 安装器 v0.9.1（PLK 构建，2026-12-10 14:14:57 UTC）
+app/index.html        WebKit Autoloader v0.9.1（PLK 构建，2026-12-10 14:14:57 UTC）
+app/0.9.1/index.html  同上（三处时间一致；0.9.0 目录已删）
+installer ELF         1,819,904 B  sha256 32b3ce6b17f81b94…（v0.9.0 的是 b84e6a08…，两者不同）
+```
+
+ELF 确实是**我们 fork 的汉化构建**：release 由 `main` 触发，fork HEAD `07cafe3` 的
+`frontend/installer-page/index.html`、`frontend/autoloader/index.html` 都是中文，`wkali.h` 是 0.9.1。
+
+### 17.3 这一步会被 `relocalize.py` 覆盖（预期行为）
+
+重建是「以上游为准」：`relocalize.py` 会把 `host/packed` 还原成上游提交的 0.9.0。所以：
+
+- **不要**指望重建后仍是 0.9.1；要再推进就重跑 §17.1 的三步；
+- 上游 ESP32 一旦把 0.9.1 打进去，就按上游的，**别再手动升**（用户明确：以后以上游为准）；
+- 重建后的「0 差异」判据里，`host/packed/**` 允许不同，其余照旧必须逐字节一致。
+
+### 17.4 重建结果的判据（本轮实测）
+
+```
+relocalize --into 重放      34/34 补丁 · 110/110 注释 · 与本地一致 320 / 差异 68
+差异全部在 host/packed/**   （0.9.1 产物 vs 上游提交的 0.9.0），非 host/packed 差异 0
+八项验收                     i18n 78/78 · 固件 0 漂移 + --verify OK · app 外壳 0 · 串口自检
+                            · 刷写页 30/30 · PS5 侧 17/17 · 页面残留审计 待查 0 行
+```
+
+也就是说：**除手动推进的产物外，重建可复现性没有破**。

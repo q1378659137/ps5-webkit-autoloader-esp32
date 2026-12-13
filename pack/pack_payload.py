@@ -123,7 +123,10 @@ def prepare_tree(web: Path) -> None:
 
 def download_installer(web: Path, tag: str) -> Path:
     dest = web / "build" / "deps" / f"webkit-autoloader-installer_{tag}.elf"
-    release = json.loads(fetch(f"https://api.github.com/repos/q1378659137/ps5-webkit-autoloader/releases/tags/{tag}"))
+    # 默认取本仓库的 release；WKAL_INSTALLER_REPO 可以指到别的仓库，
+    # 例如上游还只有预发行 ELF（v0.9.1-pre-…）而本仓库没发版时。
+    repo = os.environ.get("WKAL_INSTALLER_REPO", "q1378659137/ps5-webkit-autoloader").strip()
+    release = json.loads(fetch(f"https://api.github.com/repos/{repo}/releases/tags/{tag}"))
     asset = next((a for a in release.get("assets", []) if a.get("name") == dest.name), None)
     if asset is None:
         raise SystemExit(f"release {tag} has no {dest.name}")
@@ -157,6 +160,8 @@ def build_page(web: Path, installer: Path, version: str) -> Path:
         "--output-dir", str(out),
         "--loader-dir", str(web / "third_party" / "ps5-webkit-remote-loader"),
         "--version", version,
+        # 和 cache.appcache 用同一个时间（上游源码的提交时间），别让页面写"现在"
+        "--build-time", build_time_of(web),
         "--elfldr-name", f"elfldr-ps5-{elfldr_tag}.elf",
         "--elfldr-bin", str(web / "build" / "deps" / "elfldr.elf"),
         "--payload-name", installer.name,
@@ -252,6 +257,9 @@ def main() -> int:
     parser.add_argument("--web", type=Path, default=DEFAULT_WEB)
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     parser.add_argument("--skip-build", action="store_true")
+    # 子模块与 build/deps 已经就绪时跳过 prepare_tree（它把 Git 路径写死在
+    # C:\Program Files\Git，装到别处就会 FileNotFoundError）
+    parser.add_argument("--no-prepare", action="store_true")
     args = parser.parse_args()
     web = args.web.resolve()
     out = args.out.resolve()
@@ -265,7 +273,8 @@ def main() -> int:
         if not (built / "index.html").is_file():
             raise SystemExit(f"missing {built / 'index.html'}")
     else:
-        prepare_tree(web)
+        if not args.no_prepare:
+            prepare_tree(web)
         installer = download_installer(web, tag)
         built = build_page(web, installer, version)
 

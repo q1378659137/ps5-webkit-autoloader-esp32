@@ -1,13 +1,13 @@
 <!doctype html>
 <html lang="zh-CN">
 <meta charset="utf-8">
-<title>WebKit Autoloader v0.9.0（PLK 构建，2026-12-07 17:40:51 UTC）</title>
+<title>WebKit Autoloader v0.9.1（PLK 构建，2026-12-10 14:14:57 UTC）</title>
 <body style="background:#111;color:#eee;font:24px sans-serif;margin:10%">
 <p id="status">正在加载…</p>
 <script>
 (function () {
-  var version = '0.9.0';
-  var base = '/app/0.9.0/';
+  var version = '0.9.1';
+  var base = '/app/0.9.1/';
 
   var match = /PlayStation 5\/(\d+\.\d+)/.exec(navigator.userAgent);
   var params = typeof location !== 'undefined' && location.search ? new URLSearchParams(location.search) : null;
@@ -18,17 +18,17 @@
   var fw = match ? parseFloat(match[1]) : 0;
 
   if (match && (fw < 3.00 || fw > 13.60)) {
-    document.getElementById('status').textContent = 'Unsupported firmware ' + match[1] + '.';
+    document.getElementById('status').textContent = '不支持的固件 ' + match[1] + '。';
     return;
   }
 
   fetch(base + '__complete__').then(function (r) { return r.text(); }).then(function (marker) {
-    if (marker.trim() !== version) throw new Error('Cache incomplete');
+    if (marker.trim() !== version) throw new Error('缓存不完整');
     var target = base + 'index.html';
     if (fwArg) target += '?fw=' + encodeURIComponent(fwArg);
     location.replace(target);
   }).catch(function () {
-    document.getElementById('status').textContent = 'Cache incomplete. Run the installer again.';
+    document.getElementById('status').textContent = '缓存不完整，请重新运行安装器。';
   });
 })();
 </script>

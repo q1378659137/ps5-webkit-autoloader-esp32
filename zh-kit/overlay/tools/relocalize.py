@@ -240,6 +240,36 @@ PATCHES: list[dict] = [
         "old": "gh release download \"$stable_tag\" --repo \"$REPO\" --pattern '*.merged.bin' --dir \"$OUT\"\n\npre=$(gh api \"repos/$REPO/releases?per_page=30\" --jq \\\n  \"[.[] | select(.prerelease and (.draft | not) and .published_at > \\\"$stable_date\\\")] | sort_by(.published_at) | last // empty | $FIELDS\")\nif [ -n \"$pre\" ]; then\n  pre_tag=$(jq -r .tag <<< \"$pre\")\n  mkdir -p \"$OUT/pre\"\n  gh release download \"$pre_tag\" --repo \"$REPO\" --pattern '*.merged.bin' --dir \"$OUT/pre\"\n  # Only offer it when every board's image is there.\n  for b in pico devkit s2 s3 c3; do\n    [ -s \"$OUT/pre/esp32-arduino.$b.merged.bin\" ] || { echo \"pre-release $pre_tag lacks $b, not offering it\"; rm -rf \"$OUT/pre\"; pre=\"\"; break; }\n  done\nfi\n\n",
         "new": "\n# 发布流程先建 release、再逐个上传镜像。pages 的 push 触发和 firmware 同时起跑，\n# 撞进这个窗口就只看到一部分镜像（常是 0 个），`gh release download` 于是非零退出。\n# 这里等一会儿补齐，不让一次竞态把整次部署判死。\nBOARDS=\"pico devkit s2 s3 c3\"\n\nfetch_images() {\n  local tag=$1 dir=$2 attempt missing b\n  for attempt in 1 2 3 4 5 6; do\n    gh release download \"$tag\" --repo \"$REPO\" --pattern '*.merged.bin' --dir \"$dir\" --clobber \\\n      >/dev/null 2>&1 || true\n    missing=\"\"\n    for b in $BOARDS; do\n      [ -s \"$dir/esp32-arduino.$b.merged.bin\" ] || missing=\"$missing $b\"\n    done\n    [ -z \"$missing\" ] && return 0\n    echo \"release $tag 还缺:$missing（第 $attempt/6 次），等镜像传完…\"\n    sleep 15\n  done\n  echo \"release $tag 等满 90 秒仍缺:$missing\"\n  return 1\n}\n\nfetch_images \"$stable_tag\" \"$OUT\" || {\n  echo \"稳定版 $stable_tag 的镜像没齐，本次不发布 flasher/bin。\"\n  exit 1\n}\n\npre=$(gh api \"repos/$REPO/releases?per_page=30\" --jq \\\n  \"[.[] | select(.prerelease and (.draft | not) and .published_at > \\\"$stable_date\\\")] | sort_by(.published_at) | last // empty | $FIELDS\")\nif [ -n \"$pre\" ]; then\n  pre_tag=$(jq -r .tag <<< \"$pre\")\n  mkdir -p \"$OUT/pre\"\n  # Only offer it when every board's image is there.\n  if ! fetch_images \"$pre_tag\" \"$OUT/pre\"; then\n    echo \"预发行版 $pre_tag 不完整，这次不提供\"\n    rm -rf \"$OUT/pre\"\n    pre=\"\"\n  fi\nfi\n\n",
     },
+    {
+        "file": "pack/pack_payload.py",
+        "why": "安装器 ELF 可从别的仓库的 release 取（默认仍是本仓库）",
+        "old": "def download_installer(web: Path, tag: str) -> Path:\n    dest = web / \"build\" / \"deps\" / f\"webkit-autoloader-installer_{tag}.elf\"\n    release = json.loads(fetch(f\"https://api.github.com/repos/itsPLK/ps5-webkit-autoloader/releases/tags/{tag}\"))\n",
+        "new": "def download_installer(web: Path, tag: str) -> Path:\n    dest = web / \"build\" / \"deps\" / f\"webkit-autoloader-installer_{tag}.elf\"\n    # 默认取本仓库的 release；WKAL_INSTALLER_REPO 可以指到别的仓库，\n    # 例如上游还只有预发行 ELF（v0.9.1-pre-…）而本仓库没发版时。\n    repo = os.environ.get(\"WKAL_INSTALLER_REPO\", \"q1378659137/ps5-webkit-autoloader\").strip()\n    release = json.loads(fetch(f\"https://api.github.com/repos/{repo}/releases/tags/{tag}\"))\n",
+    },
+    {
+        "file": "pack/pack_payload.py",
+        "why": "新增 --no-prepare：Git 不在默认路径时跳过 prepare_tree",
+        "old": "    parser.add_argument(\"--skip-build\", action=\"store_true\")\n    args = parser.parse_args()\n",
+        "new": "    parser.add_argument(\"--skip-build\", action=\"store_true\")\n    # 子模块与 build/deps 已经就绪时跳过 prepare_tree（它把 Git 路径写死在\n    # C:\\Program Files\\Git，装到别处就会 FileNotFoundError）\n    parser.add_argument(\"--no-prepare\", action=\"store_true\")\n    args = parser.parse_args()\n",
+    },
+    {
+        "file": "pack/pack_payload.py",
+        "why": "--no-prepare 的生效点",
+        "old": "        prepare_tree(web)\n        installer = download_installer(web, tag)\n",
+        "new": "        if not args.no_prepare:\n            prepare_tree(web)\n        installer = download_installer(web, tag)\n",
+    },
+    {
+        "file": "pack/pack_payload.py",
+        "why": "页面构建时间与 cache.appcache 取同一个（上游提交时间），不写\"现在\"",
+        "old": "        \"--version\", version,\n",
+        "new": "        \"--version\", version,\n        # 和 cache.appcache 用同一个时间（上游源码的提交时间），别让页面写\"现在\"\n        \"--build-time\", build_time_of(web),\n",
+    },
+    {
+        "file": "pack/pack_payload.py",
+        "why": "注释：Wobkot 嵌套说明（本文件行数变过，refresh-zh-kit 会跳过它）",
+        "old": "    # 0.8.0 nests Wobkot inside the remote loader; older refs have nothing to fetch here.\n",
+        "new": "    # 0.8.0 把 Wobkot 嵌进了 remote loader；更早的 ref 这里没有东西可抓。\n",
+    },
 ]
 
 
