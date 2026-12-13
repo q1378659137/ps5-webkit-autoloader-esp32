@@ -830,3 +830,32 @@ Workflow permissions 下面的 "Disabled workflows"**，把 `pages` 点 **Enable
 启用后随便推一次（或手动 Run workflow → pages）就会部署 0.9.1。
 判据：`https://q1378659137.github.io/ps5-webkit-autoloader-esp32/bin/channels.json` 里
 `stable.tag` 变成 `0.9.1`。
+
+### 18.5 修完后第一跑又红了：`UP=$REPO` 指错仓库（2026-12-13）
+
+`actions/runs/49098173471`（push，commit `eca906b`）里 `pack (stable, 0.9.0)` 失败：
+
+```
+resolve            success
+pack (stable, 0.9.0)  failure     ← tag 后面没有 v
+prepare/compile/release/sync  skipped
+```
+
+原因是我在 18.2 里写了 `UP=$REPO` —— 但 `$REPO` 在固件仓库的 CI 里是
+`q1378659137/ps5-webkit-autoloader-esp32`（**固件仓库**），不是 payload 仓库。
+于是 `releases/latest` 取到固件仓库的 `0.9.0`（无 `v` 前缀），
+`download_installer` 去找 `webkit-autoloader-installer_0.9.0.elf`，而 payload 里的资产叫
+`..._v0.9.0.elf` → 名字对不上 → 报错。
+
+改成写死的 payload fork 后（`UP=q1378659137/ps5-webkit-autoloader`），pre 门禁也一起用 `$UP`。
+核对结果（都是 API 实查）：
+
+```
+payload fork 最新 release : v0.9.1   published_at 2026-12-13T09:34:38Z
+payload fork 预发行        : 无  → pre 轨直接跳过
+tag v0.9.1 解析到          : 07cafe3「简中」
+pack 需要的资产名          : webkit-autoloader-installer_v0.9.1.elf（本 fork 存在，1,819,904 B）
+```
+
+**记住这条**：固件仓库里 `$REPO` 与 payload 仓库是两个东西；
+凡是查 payload 版本 / 提交 / 资产，一律用写死的 payload fork。

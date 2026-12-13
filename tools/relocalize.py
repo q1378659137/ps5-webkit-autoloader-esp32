@@ -285,42 +285,6 @@ PATCHES: list[dict] = [
         "new": "            raise SystemExit(f\"missing {built / 'index.html'}\")\n    else:\n        if not args.no_prepare:\n            prepare_tree(web)\n        installer = download_installer(web, tag)\n        built = build_page(web, installer, version)\n",
     },
     {
-        "file": ".github/scripts/resolve-payload.sh",
-        "why": "版本来源锁在本仓库；pre 轨没发同一 tag 就跳过",
-        "old": "#!/usr/bin/env bash\n# Finds what itsPLK has published and decides which channels to build.\n#   stable: itsPLK's latest release.\n#   pre:    itsPLK's newest pre-release, only while it is newer than stable.\n# A channel is skipped when our release was already built from the same payload and\n# the same firmware source. The release notes carry the marker\n",
-        "new": "#!/usr/bin/env bash\n# Decides which channels to build from what **our own fork** has published.\n#   stable: our fork's latest release.\n#   pre:    our fork's newest pre-release, only while it is newer than stable.\n# 版本来源与 ELF 下载都锁在本仓库（用户 2026-12-13 指定：固件统一从 fork 来，\n# 不回退上游）。上游 itsPLK 只作为代码上游，不再参与发版判断。\n# A channel is skipped when our release was already built from the same payload and\n# the same firmware source. The release notes carry the marker\n",
-    },
-    {
-        "file": ".github/scripts/resolve-payload.sh",
-        "why": "版本来源锁在本仓库；pre 轨没发同一 tag 就跳过",
-        "old": "set -euo pipefail\n\nUP=itsPLK/ps5-webkit-autoloader\n: \"${REPO:?}\" \"${EVENT:?}\"\n\n",
-        "new": "set -euo pipefail\n\n: \"${REPO:?}\" \"${EVENT:?}\"\nUP=$REPO\n",
-    },
-    {
-        "file": ".github/scripts/resolve-payload.sh",
-        "why": "版本来源锁在本仓库；pre 轨没发同一 tag 就跳过",
-        "old": ": \"${REPO:?}\" \"${EVENT:?}\"\nUP=$REPO\n# Everything that ends up in the image. CI-only files (workflows, scripts) are left\n# out on purpose, so tweaking the pipeline does not rebuild identical firmware.\n",
-        "new": ": \"${REPO:?}\" \"${EVENT:?}\"\nUP=$REPO\n\n# Everything that ends up in the image. CI-only files (workflows, scripts) are left\n# out on purpose, so tweaking the pipeline does not rebuild identical firmware.\n",
-    },
-    {
-        "file": ".github/scripts/resolve-payload.sh",
-        "why": "版本来源锁在本仓库；pre 轨没发同一 tag 就跳过",
-        "old": "# Everything that ends up in the image. CI-only files (workflows, scripts) are left\n# out on purpose, so tweaking the pipeline does not rebuild identical firmware.\n# host/packed is left out too: CI repacks it from itsPLK every build and commits the\n# stable copy back, so including it would rebuild forever.\nFW=$(git ls-tree HEAD -- firmware host/installer pack vendor Makefile install-deps.sh .gitmodules .github/release-notes.md | sha256sum | cut -c1-12)\n",
-        "new": "# Everything that ends up in the image. CI-only files (workflows, scripts) are left\n# out on purpose, so tweaking the pipeline does not rebuild identical firmware.\n# host/packed is left out too: CI repacks it from our fork every build and commits the\n# stable copy back, so including it would rebuild forever.\nFW=$(git ls-tree HEAD -- firmware host/installer pack vendor Makefile install-deps.sh .gitmodules .github/release-notes.md | sha256sum | cut -c1-12)\n",
-    },
-    {
-        "file": ".github/scripts/resolve-payload.sh",
-        "why": "版本来源锁在本仓库；pre 轨没发同一 tag 就跳过",
-        "old": "  if [[ \"$date\" > \"$stable_date\" ]]; then pre_tag=$tag; fi\nfi\necho \"itsPLK stable: $stable_tag\"\necho \"itsPLK pre:    ${pre_tag:-none newer than stable}\"\n\nshort_sha() {\n",
-        "new": "  if [[ \"$date\" > \"$stable_date\" ]]; then pre_tag=$tag; fi\nfi\necho \"payload stable: $stable_tag\"\necho \"payload pre:    ${pre_tag:-none newer than stable}\"\n\nshort_sha() {\n",
-    },
-    {
-        "file": ".github/scripts/resolve-payload.sh",
-        "why": "版本来源锁在本仓库；pre 轨没发同一 tag 就跳过",
-        "old": "\nadd stable \"$stable_tag\" stable\nif [ -n \"$pre_tag\" ]; then add pre \"$pre_tag\" pre-release; fi\n\njoin() { local IFS=,; echo \"[$*]\"; }\n",
-        "new": "\nadd stable \"$stable_tag\" stable\nif [ -n \"$pre_tag\" ]; then\n  # 固件统一从本仓库下载（用户 2026-12-13 指定，不回退上游）。\n  # 上游发了更新的预发行、但本仓库还没发同一个 tag 时，这一轨没有 ELF 可打包，\n  # 直接跳过 —— 否则 pack 会 404，把 prepare/compile/release 整串拖成红。\n  if gh api \"repos/$REPO/releases/tags/$pre_tag\" >/dev/null 2>&1; then\n    add pre \"$pre_tag\" pre-release\n  else\n    echo \"pre: $pre_tag is newer than stable but not published on $REPO, skipping\"\n  fi\nfi\n\njoin() { local IFS=,; echo \"[$*]\"; }\n",
-    },
-    {
         "file": ".github/workflows/firmware.yml",
         "why": "页面源码从我们 fork 签出 + release 标题用产品名（用户指定固件只从 fork 来）",
         "old": "          persist-credentials: false\n\n      - name: Checkout itsPLK payload\n        uses: actions/checkout@v4\n        with:\n",
@@ -373,6 +337,42 @@ PATCHES: list[dict] = [
         "why": "release 说明的链接与措辞指向本 fork",
         "old": "## Inside\n\n- Payload: itsPLK/ps5-webkit-autoloader {{VER}}, commit [`{{PSHA}}`](https://github.com/itsPLK/ps5-webkit-autoloader/commit/{{PSHA}})\n- Firmware: commit [`{{SHORT}}`](https://github.com/{{REPO}}/commit/{{SHA}})\n\n",
         "new": "## Inside\n\n- Payload: itsPLK/ps5-webkit-autoloader {{VER}}, commit [`{{PSHA}}`](https://github.com/q1378659137/ps5-webkit-autoloader/commit/{{PSHA}})\n- Firmware: commit [`{{SHORT}}`](https://github.com/{{REPO}}/commit/{{SHA}})\n\n",
+    },
+    {
+        "file": ".github/scripts/resolve-payload.sh",
+        "why": "版本来源＝payload fork（不是固件仓库）；pre 轨在 payload fork 没发该 tag 就跳过",
+        "old": "#!/usr/bin/env bash\n# Finds what itsPLK has published and decides which channels to build.\n#   stable: itsPLK's latest release.\n#   pre:    itsPLK's newest pre-release, only while it is newer than stable.\n# A channel is skipped when our release was already built from the same payload and\n# the same firmware source. The release notes carry the marker\n",
+        "new": "#!/usr/bin/env bash\n# Decides which channels to build from what **our payload fork** has published.\n#   stable: the payload fork's latest release.\n#   pre:    the payload fork's newest pre-release, only while it is newer than stable.\n# 版本来源与 ELF 下载都锁在 payload 仓库（用户 2026-12-13 指定：固件统一从 fork 来，\n# 不回退上游）。注意 $REPO 是**固件仓库**，不是 payload 仓库，两者别混。\n# A channel is skipped when our release was already built from the same payload and\n# the same firmware source. The release notes carry the marker\n",
+    },
+    {
+        "file": ".github/scripts/resolve-payload.sh",
+        "why": "版本来源＝payload fork（不是固件仓库）；pre 轨在 payload fork 没发该 tag 就跳过",
+        "old": "set -euo pipefail\n\nUP=itsPLK/ps5-webkit-autoloader\n: \"${REPO:?}\" \"${EVENT:?}\"\n\n",
+        "new": "set -euo pipefail\n\n: \"${REPO:?}\" \"${EVENT:?}\"\nUP=q1378659137/ps5-webkit-autoloader\n",
+    },
+    {
+        "file": ".github/scripts/resolve-payload.sh",
+        "why": "版本来源＝payload fork（不是固件仓库）；pre 轨在 payload fork 没发该 tag 就跳过",
+        "old": ": \"${REPO:?}\" \"${EVENT:?}\"\nUP=q1378659137/ps5-webkit-autoloader\n# Everything that ends up in the image. CI-only files (workflows, scripts) are left\n# out on purpose, so tweaking the pipeline does not rebuild identical firmware.\n",
+        "new": ": \"${REPO:?}\" \"${EVENT:?}\"\nUP=q1378659137/ps5-webkit-autoloader\n\n# Everything that ends up in the image. CI-only files (workflows, scripts) are left\n# out on purpose, so tweaking the pipeline does not rebuild identical firmware.\n",
+    },
+    {
+        "file": ".github/scripts/resolve-payload.sh",
+        "why": "版本来源＝payload fork（不是固件仓库）；pre 轨在 payload fork 没发该 tag 就跳过",
+        "old": "# Everything that ends up in the image. CI-only files (workflows, scripts) are left\n# out on purpose, so tweaking the pipeline does not rebuild identical firmware.\n# host/packed is left out too: CI repacks it from itsPLK every build and commits the\n# stable copy back, so including it would rebuild forever.\nFW=$(git ls-tree HEAD -- firmware host/installer pack vendor Makefile install-deps.sh .gitmodules .github/release-notes.md | sha256sum | cut -c1-12)\n",
+        "new": "# Everything that ends up in the image. CI-only files (workflows, scripts) are left\n# out on purpose, so tweaking the pipeline does not rebuild identical firmware.\n# host/packed is left out too: CI repacks it from our fork every build and commits the\n# stable copy back, so including it would rebuild forever.\nFW=$(git ls-tree HEAD -- firmware host/installer pack vendor Makefile install-deps.sh .gitmodules .github/release-notes.md | sha256sum | cut -c1-12)\n",
+    },
+    {
+        "file": ".github/scripts/resolve-payload.sh",
+        "why": "版本来源＝payload fork（不是固件仓库）；pre 轨在 payload fork 没发该 tag 就跳过",
+        "old": "  if [[ \"$date\" > \"$stable_date\" ]]; then pre_tag=$tag; fi\nfi\necho \"itsPLK stable: $stable_tag\"\necho \"itsPLK pre:    ${pre_tag:-none newer than stable}\"\n\nshort_sha() {\n",
+        "new": "  if [[ \"$date\" > \"$stable_date\" ]]; then pre_tag=$tag; fi\nfi\necho \"payload stable: $stable_tag\"\necho \"payload pre:    ${pre_tag:-none newer than stable}\"\n\nshort_sha() {\n",
+    },
+    {
+        "file": ".github/scripts/resolve-payload.sh",
+        "why": "版本来源＝payload fork（不是固件仓库）；pre 轨在 payload fork 没发该 tag 就跳过",
+        "old": "\nadd stable \"$stable_tag\" stable\nif [ -n \"$pre_tag\" ]; then add pre \"$pre_tag\" pre-release; fi\n\njoin() { local IFS=,; echo \"[$*]\"; }\n",
+        "new": "\nadd stable \"$stable_tag\" stable\nif [ -n \"$pre_tag\" ]; then\n  # ELF 只从 payload fork 下载（用户 2026-12-13 指定，不回退上游 itsPLK）。\n  # 上游发了更新的预发行、但 payload fork 还没发同一个 tag 时，这一轨没有 ELF 可打包，\n  # 直接跳过 —— 否则 pack 会 404，把 prepare/compile/release 整串拖成红。\n  if gh api \"repos/$UP/releases/tags/$pre_tag\" >/dev/null 2>&1; then\n    add pre \"$pre_tag\" pre-release\n  else\n    echo \"pre: $pre_tag is newer than stable but not published on $UP, skipping\"\n  fi\nfi\n\njoin() { local IFS=,; echo \"[$*]\"; }\n",
     },
 ]
 

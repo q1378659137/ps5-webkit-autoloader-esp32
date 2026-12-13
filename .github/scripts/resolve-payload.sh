@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Decides which channels to build from what **our own fork** has published.
-#   stable: our fork's latest release.
-#   pre:    our fork's newest pre-release, only while it is newer than stable.
-# 版本来源与 ELF 下载都锁在本仓库（用户 2026-12-13 指定：固件统一从 fork 来，
-# 不回退上游）。上游 itsPLK 只作为代码上游，不再参与发版判断。
+# Decides which channels to build from what **our payload fork** has published.
+#   stable: the payload fork's latest release.
+#   pre:    the payload fork's newest pre-release, only while it is newer than stable.
+# 版本来源与 ELF 下载都锁在 payload 仓库（用户 2026-12-13 指定：固件统一从 fork 来，
+# 不回退上游）。注意 $REPO 是**固件仓库**，不是 payload 仓库，两者别混。
 # A channel is skipped when our release was already built from the same payload and
 # the same firmware source. The release notes carry the marker
 # `payload-ref: <tag>@<sha> fw:<source hash>`. Pull requests and manual runs with
@@ -12,7 +12,7 @@
 set -euo pipefail
 
 : "${REPO:?}" "${EVENT:?}"
-UP=$REPO
+UP=q1378659137/ps5-webkit-autoloader
 
 # Everything that ends up in the image. CI-only files (workflows, scripts) are left
 # out on purpose, so tweaking the pipeline does not rebuild identical firmware.
@@ -66,13 +66,13 @@ add() {
 
 add stable "$stable_tag" stable
 if [ -n "$pre_tag" ]; then
-  # 固件统一从本仓库下载（用户 2026-12-13 指定，不回退上游）。
-  # 上游发了更新的预发行、但本仓库还没发同一个 tag 时，这一轨没有 ELF 可打包，
+  # ELF 只从 payload fork 下载（用户 2026-12-13 指定，不回退上游 itsPLK）。
+  # 上游发了更新的预发行、但 payload fork 还没发同一个 tag 时，这一轨没有 ELF 可打包，
   # 直接跳过 —— 否则 pack 会 404，把 prepare/compile/release 整串拖成红。
-  if gh api "repos/$REPO/releases/tags/$pre_tag" >/dev/null 2>&1; then
+  if gh api "repos/$UP/releases/tags/$pre_tag" >/dev/null 2>&1; then
     add pre "$pre_tag" pre-release
   else
-    echo "pre: $pre_tag is newer than stable but not published on $REPO, skipping"
+    echo "pre: $pre_tag is newer than stable but not published on $UP, skipping"
   fi
 fi
 
