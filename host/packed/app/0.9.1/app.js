@@ -32,8 +32,8 @@
     (config.version ? ' v' + config.version : '') + '（PLK 构建' +
     (config.buildTime ? '，' + config.buildTime + '）' : ''));
   var source = element('div', 'sourceInfo', footer, '本项目免费开源：');
-  var link = element('a', 'sourceLink', source, 'github.com/q1378659137/ps5-webkit-autoloader');
-  link.href = 'https://github.com/q1378659137/ps5-webkit-autoloader';
+  var link = element('a', 'sourceLink', source, 'github.com/itsPLK/ps5-webkit-autoloader');
+  link.href = 'https://github.com/itsPLK/ps5-webkit-autoloader';
 
   var percent = 0;
   var finished = false;
