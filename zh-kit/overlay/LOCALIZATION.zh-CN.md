@@ -117,7 +117,7 @@ python tools/relocalize.py --check
 # 1) 试跑：建到临时目录，本地原封不动
 python tools/relocalize.py --into D:/tmp/zh-try
 
-# 2) 正式重建（会先把当前目录打包成 <目录名>_bak_<时间戳>.zip，再清空）
+# 2) 正式重建（先打包 <目录名>_bak_<时间戳>.zip 到 F:/daima/PS5_webkit/backups/，再清空）
 python tools/relocalize.py
 
 # 3) 要指定版本就加 --ref
@@ -712,6 +712,19 @@ PS5 侧页面                 17/17
 **背景**：payload 上游出了 0.9.1（含批量拷贝），我们 fork 也发了 `v0.9.1` release；
 但 ESP32 上游还停在 `4052989`（0.9.0）。用户要求 ESP32 侧先跟上，且**继续用我们 fork 的 ELF**。
 
+### 17.0 临时文件一律放 `F:\daima\PS5_webkit`
+
+用户 2026-12-13 指定：**本项目所有临时文件都放在 `F:\daima\PS5_webkit`**，不要散到 `F:\daima` 根下。
+已经落进工具里：
+
+| 谁 | 落到哪 |
+| --- | --- |
+| `relocalize.py` 的整仓备份 | `F:\daima\PS5_webkit\backups\<目录名>_bak_<时间戳>.zip` |
+| `relocalize.py` 临时克隆上游 | `F:\daima\PS5_webkit\zh-upstream-*\`（`tempfile.mkdtemp(dir=…)`） |
+| 手动打包骨架 `_pack`、试重建目录 | 由使用者放 `F:\daima\PS5_webkit\` 下（§17.1 的命令已经这么写） |
+
+想换位置就设环境变量 `ZH_TMP`（两个仓库的脚本都认）。
+
 ### 17.1 打包怎么做
 
 `pack/pack_payload.py` 需要 git 元数据（子模块 `.git`、`git describe`、`git log`），
@@ -719,16 +732,16 @@ PS5 侧页面                 17/17
 
 ```sh
 # 1) 骨架：带 git 与子模块的上游克隆，再把本地汉化文件覆盖进去（跳过 .git/out/zh-kit/third_party/build）
-git clone --depth 1 https://github.com/itsPLK/ps5-webkit-autoloader.git F:/daima/_pack
-git -C F:/daima/_pack submodule update --init --recursive --depth 1
-git -C F:/daima/_pack/third_party/ps5-webkit-remote-loader checkout -- .
+git clone --depth 1 https://github.com/itsPLK/ps5-webkit-autoloader.git F:/daima/PS5_webkit/_pack
+git -C F:/daima/PS5_webkit/_pack submodule update --init --recursive --depth 1
+git -C F:/daima/PS5_webkit/_pack/third_party/ps5-webkit-remote-loader checkout -- .
 
 # 2) 依赖放到 build/deps/：elfldr v0.28-8e1af35、unified-autoloader v0.1.8-eb06156
 #    tools/download_deps.sh 里 `git -C <posix 路径>` 在本机取不到标签，会静默回退旧版，
 #    直接按 release 下载并校验 sha256 更稳。
 
 # 3) 打包（ELF 取自我们 fork 的 v0.9.1 release）+ 重放产物级对照
-python pack/pack_payload.py --web F:/daima/_pack --no-prepare
+python pack/pack_payload.py --web F:/daima/PS5_webkit/_pack --no-prepare
 python tools/zh-app-shell.py
 ```
 
@@ -770,3 +783,50 @@ relocalize --into 重放      34/34 补丁 · 110/110 注释 · 与本地一致 
 ```
 
 也就是说：**除手动推进的产物外，重建可复现性没有破**。
+
+## 18. CI 修一轮：pre 轨 404 / 产物被打回 0.9.0 / 页面是英文（2026-12-13）
+
+用户报 `actions/runs/49096522343`。先说结论：**run 的总体结论是 success，但 pre 轨整串是红的**
+（issue #1 自动开的），而且 stable 轨把仓库里的 `host/packed` 覆盖回了 0.9.0。
+
+### 18.1 三条根因
+
+| # | 现象 | 根因 |
+| --- | --- | --- |
+| 1 | `pack (pre, v0.9.1-pre-8736bec)` 失败 → prepare/compile/release 全挂 | 这个 tag 只存在于上游 itsPLK；我们把 `download_installer` 的仓库改成了本 fork，查不到就 404 |
+| 2 | `sync (stable)` 成功后仓库里变成 `v0.9.0 (built 2026-12-07 …)` | `resolve-payload.sh` 的 `UP` 还指上游，上游最新 **stable** 就是 0.9.0，于是稳定轨重打成 0.9.0 并提交回来 |
+| 3 | 就算 CI 打包成功，页面也是英文 | `pack` job 的 `actions/checkout` 还是 `repository: itsPLK/...`，页面源码取自上游 |
+
+另外 `pages` 工作流当时是 **`disabled_manually`**（API 里 `state=disabled_manually`），
+所以 `workflow_run` 不会触发部署，线上 `channels.json` 一直停在 12-08 的 0.9.0。
+
+### 18.2 改法（都在 `PATCHES` 里，共 51 条）
+
+| 文件 | 改成 |
+| --- | --- |
+| `pack/pack_payload.py` | 只从本 fork 取 ELF；缺 tag 就报错，不静默回退上游 |
+| `.github/scripts/resolve-payload.sh` | `UP=$REPO`（版本来源＝本仓库）；pre 轨只在本仓库真发了同一 tag 时才建，否则打印跳过 |
+| `.github/workflows/firmware.yml` | `Checkout payload (our fork)`：`repository: q1378659137/ps5-webkit-autoloader`；release 标题改成 `WebKit Autoloader …` |
+| `.github/release-notes.md` | payload / commit / discussions / 刷写页链接全部指向本 fork（原来刷写页还指向 percdotdev 的） |
+
+效果：稳定轨取本 fork 的最新 release（`v0.9.1`）→ ELF 与页面源码都是汉化版 →
+`sync` 提交的 `host/packed` 也不会再被打回 0.9.0。上游只作为代码上游。
+
+### 18.3 验收
+
+```
+bash -n resolve-payload.sh                         OK
+yaml.safe_load firmware.yml / pages.yml            OK
+download_installer("v0.9.1")                       → 本 fork，1819904 B，sha256 校验通过
+download_installer("v0.9.1-pre-8736bec")           → 明确报错：本 fork 没有该 release
+relocalize --into 重放                              51/51 补丁 · 110/110 注释
+                                                    一致 320 / 差异 68（全在 host/packed）
+```
+
+### 18.4 还需要手动做一件事
+
+`pages` 工作流被禁用，代码改不动它 —— 去仓库 **Settings → Actions → General →
+Workflow permissions 下面的 "Disabled workflows"**，把 `pages` 点 **Enable**。
+启用后随便推一次（或手动 Run workflow → pages）就会部署 0.9.1。
+判据：`https://q1378659137.github.io/ps5-webkit-autoloader-esp32/bin/channels.json` 里
+`stable.tag` 变成 `0.9.1`。

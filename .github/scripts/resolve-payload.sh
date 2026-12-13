@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Finds what itsPLK has published and decides which channels to build.
-#   stable: itsPLK's latest release.
-#   pre:    itsPLK's newest pre-release, only while it is newer than stable.
+# Decides which channels to build from what **our own fork** has published.
+#   stable: our fork's latest release.
+#   pre:    our fork's newest pre-release, only while it is newer than stable.
+# 版本来源与 ELF 下载都锁在本仓库（用户 2026-12-13 指定：固件统一从 fork 来，
+# 不回退上游）。上游 itsPLK 只作为代码上游，不再参与发版判断。
 # A channel is skipped when our release was already built from the same payload and
 # the same firmware source. The release notes carry the marker
 # `payload-ref: <tag>@<sha> fw:<source hash>`. Pull requests and manual runs with
@@ -9,12 +11,12 @@
 # Writes `prepare` (matrix entries), `channels` (names) and `fw` to $GITHUB_OUTPUT.
 set -euo pipefail
 
-UP=itsPLK/ps5-webkit-autoloader
 : "${REPO:?}" "${EVENT:?}"
+UP=$REPO
 
 # Everything that ends up in the image. CI-only files (workflows, scripts) are left
 # out on purpose, so tweaking the pipeline does not rebuild identical firmware.
-# host/packed is left out too: CI repacks it from itsPLK every build and commits the
+# host/packed is left out too: CI repacks it from our fork every build and commits the
 # stable copy back, so including it would rebuild forever.
 FW=$(git ls-tree HEAD -- firmware host/installer pack vendor Makefile install-deps.sh .gitmodules .github/release-notes.md | sha256sum | cut -c1-12)
 echo "firmware source: $FW"
@@ -29,8 +31,8 @@ if [ -n "$pre_line" ]; then
   # ISO-8601 UTC timestamps sort as strings.
   if [[ "$date" > "$stable_date" ]]; then pre_tag=$tag; fi
 fi
-echo "itsPLK stable: $stable_tag"
-echo "itsPLK pre:    ${pre_tag:-none newer than stable}"
+echo "payload stable: $stable_tag"
+echo "payload pre:    ${pre_tag:-none newer than stable}"
 
 short_sha() {
   gh api "repos/$UP/commits/$1" --jq .sha | cut -c1-7
@@ -63,7 +65,16 @@ add() {
 }
 
 add stable "$stable_tag" stable
-if [ -n "$pre_tag" ]; then add pre "$pre_tag" pre-release; fi
+if [ -n "$pre_tag" ]; then
+  # 固件统一从本仓库下载（用户 2026-12-13 指定，不回退上游）。
+  # 上游发了更新的预发行、但本仓库还没发同一个 tag 时，这一轨没有 ELF 可打包，
+  # 直接跳过 —— 否则 pack 会 404，把 prepare/compile/release 整串拖成红。
+  if gh api "repos/$REPO/releases/tags/$pre_tag" >/dev/null 2>&1; then
+    add pre "$pre_tag" pre-release
+  else
+    echo "pre: $pre_tag is newer than stable but not published on $REPO, skipping"
+  fi
+fi
 
 join() { local IFS=,; echo "[$*]"; }
 {

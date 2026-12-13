@@ -92,10 +92,12 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Checkout itsPLK payload
+      - name: Checkout payload (our fork)
         uses: actions/checkout@v4
         with:
-          repository: itsPLK/ps5-webkit-autoloader
+          # 页面源码也取我们自己的仓库：这样打进去的页面是汉化版，
+          # 与「固件统一从 fork 来」保持一致（用户 2026-12-13 指定）。
+          repository: q1378659137/ps5-webkit-autoloader
           ref: ${{ matrix.ref }}
           path: webkit-autoloader
           submodules: false
@@ -325,9 +327,9 @@ jobs:
           REF_TAG="${REF%@*}"
           if [ -z "$VER" ] || [ -z "$PSHA" ] || [ -z "$REF_TAG" ]; then echo "bad payload version: $PAYLOAD $REF" >&2; exit 1; fi
           if [ "$CHANNEL" = pre ]; then
-            TITLE="itsPLK ${VER} (pre-release)"; DROP=stable; FLAGS=(--prerelease --latest=false)
+            TITLE="WebKit Autoloader ${VER} (pre-release)"; DROP=stable; FLAGS=(--prerelease --latest=false)
           else
-            TITLE="itsPLK ${VER} (${PSHA})"; DROP=pre; FLAGS=(--latest)
+            TITLE="WebKit Autoloader ${VER} (${PSHA})"; DROP=pre; FLAGS=(--latest)
           fi
           # Keep the blocks for this channel, drop the other one, strip the markers.
           sed -e "/<!-- ${DROP} -->/,/<!-- \/${DROP} -->/d" -e '/^<!-- \/\?\(stable\|pre\) -->$/d' \

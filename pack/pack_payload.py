@@ -123,13 +123,16 @@ def prepare_tree(web: Path) -> None:
 
 def download_installer(web: Path, tag: str) -> Path:
     dest = web / "build" / "deps" / f"webkit-autoloader-installer_{tag}.elf"
-    # 默认取本仓库的 release；WKAL_INSTALLER_REPO 可以指到别的仓库，
-    # 例如上游还只有预发行 ELF（v0.9.1-pre-…）而本仓库没发版时。
+    # 只从我们自己的仓库取 ELF（用户 2026-12-13 明确：固件统一从 fork 下载，
+    # 不回退上游）。仓库里没有这个 tag 就报错，让调用方决定要不要跳过这一轨。
     repo = os.environ.get("WKAL_INSTALLER_REPO", "q1378659137/ps5-webkit-autoloader").strip()
-    release = json.loads(fetch(f"https://api.github.com/repos/{repo}/releases/tags/{tag}"))
+    try:
+        release = json.loads(fetch(f"https://api.github.com/repos/{repo}/releases/tags/{tag}"))
+    except Exception as exc:
+        raise SystemExit(f"{repo} has no release {tag} ({exc})") from exc
     asset = next((a for a in release.get("assets", []) if a.get("name") == dest.name), None)
     if asset is None:
-        raise SystemExit(f"release {tag} has no {dest.name}")
+        raise SystemExit(f"{repo} release {tag} has no {dest.name}")
     digest = asset.get("digest", "")
     digest = digest.split(":", 1)[-1] if ":" in digest else digest
     if dest.is_file() and digest:

@@ -41,6 +41,8 @@ from pathlib import Path
 KIT = Path(__file__).resolve().parent.parent / "zh-kit"
 DEFAULT_UPSTREAM = "https://github.com/percdotdev/ps5-webkit-autoloader-esp32"
 DEFAULT_DEST = Path(os.environ.get("ZH_DEST") or Path(__file__).resolve().parent.parent)
+# 本项目所有临时文件（备份包、试重建目录、打包骨架）统一放这里，别散到 F:\daima 根下
+TMP_ROOT = Path(os.environ.get("ZH_TMP") or r"F:\daima\PS5_webkit")
 
 # 整份归我们的文件：relocalize 直接用 zh-kit/overlay 里的版本覆盖上游同名文件。
 OVERLAY = [
@@ -242,33 +244,135 @@ PATCHES: list[dict] = [
     },
     {
         "file": "pack/pack_payload.py",
-        "why": "安装器 ELF 可从别的仓库的 release 取（默认仍是本仓库）",
-        "old": "def download_installer(web: Path, tag: str) -> Path:\n    dest = web / \"build\" / \"deps\" / f\"webkit-autoloader-installer_{tag}.elf\"\n    release = json.loads(fetch(f\"https://api.github.com/repos/itsPLK/ps5-webkit-autoloader/releases/tags/{tag}\"))\n",
-        "new": "def download_installer(web: Path, tag: str) -> Path:\n    dest = web / \"build\" / \"deps\" / f\"webkit-autoloader-installer_{tag}.elf\"\n    # 默认取本仓库的 release；WKAL_INSTALLER_REPO 可以指到别的仓库，\n    # 例如上游还只有预发行 ELF（v0.9.1-pre-…）而本仓库没发版时。\n    repo = os.environ.get(\"WKAL_INSTALLER_REPO\", \"q1378659137/ps5-webkit-autoloader\").strip()\n    release = json.loads(fetch(f\"https://api.github.com/repos/{repo}/releases/tags/{tag}\"))\n",
+        "why": "固件只从 fork 下载，仓库里没有该 tag 就明确报错（用户 2026-12-13 指定）",
+        "old": "#!/usr/bin/env python3\n\"\"\"Stage itsPLK/ps5-webkit-autoloader v0.7+ into host/packed.\n\nv0.7 replaced the two monolithic HTML bundles with a modular AppCache tree\n",
+        "new": "#!/usr/bin/env python3\n\"\"\"Stage q1378659137/ps5-webkit-autoloader v0.7+ into host/packed.\n\nv0.7 replaced the two monolithic HTML bundles with a modular AppCache tree\n",
     },
     {
         "file": "pack/pack_payload.py",
-        "why": "新增 --no-prepare：Git 不在默认路径时跳过 prepare_tree",
-        "old": "    parser.add_argument(\"--skip-build\", action=\"store_true\")\n    args = parser.parse_args()\n",
-        "new": "    parser.add_argument(\"--skip-build\", action=\"store_true\")\n    # 子模块与 build/deps 已经就绪时跳过 prepare_tree（它把 Git 路径写死在\n    # C:\\Program Files\\Git，装到别处就会 FileNotFoundError）\n    parser.add_argument(\"--no-prepare\", action=\"store_true\")\n    args = parser.parse_args()\n",
+        "why": "固件只从 fork 下载，仓库里没有该 tag 就明确报错（用户 2026-12-13 指定）",
+        "old": "         \"third_party/ps5-unified-autoloader\",\n         \"third_party/ps5-webkit-remote-loader\"], cwd=web)\n    # 0.8.0 nests Wobkot inside the remote loader; older refs have nothing to fetch here.\n    run([\"git\", \"submodule\", \"update\", \"--init\", \"--recursive\"],\n        cwd=web / \"third_party\" / \"ps5-webkit-remote-loader\")\n",
+        "new": "         \"third_party/ps5-unified-autoloader\",\n         \"third_party/ps5-webkit-remote-loader\"], cwd=web)\n    # 0.8.0 把 Wobkot 嵌进了 remote loader；更早的 ref 这里没有东西可抓。\n    run([\"git\", \"submodule\", \"update\", \"--init\", \"--recursive\"],\n        cwd=web / \"third_party\" / \"ps5-webkit-remote-loader\")\n",
     },
     {
         "file": "pack/pack_payload.py",
-        "why": "--no-prepare 的生效点",
-        "old": "        prepare_tree(web)\n        installer = download_installer(web, tag)\n",
-        "new": "        if not args.no_prepare:\n            prepare_tree(web)\n        installer = download_installer(web, tag)\n",
+        "why": "固件只从 fork 下载，仓库里没有该 tag 就明确报错（用户 2026-12-13 指定）",
+        "old": "def download_installer(web: Path, tag: str) -> Path:\n    dest = web / \"build\" / \"deps\" / f\"webkit-autoloader-installer_{tag}.elf\"\n    release = json.loads(fetch(f\"https://api.github.com/repos/itsPLK/ps5-webkit-autoloader/releases/tags/{tag}\"))\n    asset = next((a for a in release.get(\"assets\", []) if a.get(\"name\") == dest.name), None)\n    if asset is None:\n",
+        "new": "def download_installer(web: Path, tag: str) -> Path:\n    dest = web / \"build\" / \"deps\" / f\"webkit-autoloader-installer_{tag}.elf\"\n    # 只从我们自己的仓库取 ELF（用户 2026-12-13 明确：固件统一从 fork 下载，\n    # 不回退上游）。仓库里没有这个 tag 就报错，让调用方决定要不要跳过这一轨。\n    repo = os.environ.get(\"WKAL_INSTALLER_REPO\", \"q1378659137/ps5-webkit-autoloader\").strip()\n    try:\n        release = json.loads(fetch(f\"https://api.github.com/repos/{repo}/releases/tags/{tag}\"))\n    except Exception as exc:\n        raise SystemExit(f\"{repo} has no release {tag} ({exc})\") from exc\n    asset = next((a for a in release.get(\"assets\", []) if a.get(\"name\") == dest.name), None)\n    if asset is None:\n",
     },
     {
         "file": "pack/pack_payload.py",
-        "why": "页面构建时间与 cache.appcache 取同一个（上游提交时间），不写\"现在\"",
-        "old": "        \"--version\", version,\n",
-        "new": "        \"--version\", version,\n        # 和 cache.appcache 用同一个时间（上游源码的提交时间），别让页面写\"现在\"\n        \"--build-time\", build_time_of(web),\n",
+        "why": "固件只从 fork 下载，仓库里没有该 tag 就明确报错（用户 2026-12-13 指定）",
+        "old": "    asset = next((a for a in release.get(\"assets\", []) if a.get(\"name\") == dest.name), None)\n    if asset is None:\n        raise SystemExit(f\"release {tag} has no {dest.name}\")\n    digest = asset.get(\"digest\", \"\")\n    digest = digest.split(\":\", 1)[-1] if \":\" in digest else digest\n",
+        "new": "    asset = next((a for a in release.get(\"assets\", []) if a.get(\"name\") == dest.name), None)\n    if asset is None:\n        raise SystemExit(f\"{repo} release {tag} has no {dest.name}\")\n    digest = asset.get(\"digest\", \"\")\n    digest = digest.split(\":\", 1)[-1] if \":\" in digest else digest\n",
     },
     {
         "file": "pack/pack_payload.py",
-        "why": "注释：Wobkot 嵌套说明（本文件行数变过，refresh-zh-kit 会跳过它）",
-        "old": "    # 0.8.0 nests Wobkot inside the remote loader; older refs have nothing to fetch here.\n",
-        "new": "    # 0.8.0 把 Wobkot 嵌进了 remote loader；更早的 ref 这里没有东西可抓。\n",
+        "why": "固件只从 fork 下载，仓库里没有该 tag 就明确报错（用户 2026-12-13 指定）",
+        "old": "        \"--loader-dir\", str(web / \"third_party\" / \"ps5-webkit-remote-loader\"),\n        \"--version\", version,\n        \"--elfldr-name\", f\"elfldr-ps5-{elfldr_tag}.elf\",\n        \"--elfldr-bin\", str(web / \"build\" / \"deps\" / \"elfldr.elf\"),\n",
+        "new": "        \"--loader-dir\", str(web / \"third_party\" / \"ps5-webkit-remote-loader\"),\n        \"--version\", version,\n        # 和 cache.appcache 用同一个时间（上游源码的提交时间），别让页面写\"现在\"\n        \"--build-time\", build_time_of(web),\n        \"--elfldr-name\", f\"elfldr-ps5-{elfldr_tag}.elf\",\n        \"--elfldr-bin\", str(web / \"build\" / \"deps\" / \"elfldr.elf\"),\n",
+    },
+    {
+        "file": "pack/pack_payload.py",
+        "why": "固件只从 fork 下载，仓库里没有该 tag 就明确报错（用户 2026-12-13 指定）",
+        "old": "    parser.add_argument(\"--out\", type=Path, default=DEFAULT_OUT)\n    parser.add_argument(\"--skip-build\", action=\"store_true\")\n    args = parser.parse_args()\n    web = args.web.resolve()\n",
+        "new": "    parser.add_argument(\"--out\", type=Path, default=DEFAULT_OUT)\n    parser.add_argument(\"--skip-build\", action=\"store_true\")\n    # 子模块与 build/deps 已经就绪时跳过 prepare_tree（它把 Git 路径写死在\n    # C:\\Program Files\\Git，装到别处就会 FileNotFoundError）\n    parser.add_argument(\"--no-prepare\", action=\"store_true\")\n    args = parser.parse_args()\n    web = args.web.resolve()\n",
+    },
+    {
+        "file": "pack/pack_payload.py",
+        "why": "固件只从 fork 下载，仓库里没有该 tag 就明确报错（用户 2026-12-13 指定）",
+        "old": "            raise SystemExit(f\"missing {built / 'index.html'}\")\n    else:\n        prepare_tree(web)\n        installer = download_installer(web, tag)\n        built = build_page(web, installer, version)\n",
+        "new": "            raise SystemExit(f\"missing {built / 'index.html'}\")\n    else:\n        if not args.no_prepare:\n            prepare_tree(web)\n        installer = download_installer(web, tag)\n        built = build_page(web, installer, version)\n",
+    },
+    {
+        "file": ".github/scripts/resolve-payload.sh",
+        "why": "版本来源锁在本仓库；pre 轨没发同一 tag 就跳过",
+        "old": "#!/usr/bin/env bash\n# Finds what itsPLK has published and decides which channels to build.\n#   stable: itsPLK's latest release.\n#   pre:    itsPLK's newest pre-release, only while it is newer than stable.\n# A channel is skipped when our release was already built from the same payload and\n# the same firmware source. The release notes carry the marker\n",
+        "new": "#!/usr/bin/env bash\n# Decides which channels to build from what **our own fork** has published.\n#   stable: our fork's latest release.\n#   pre:    our fork's newest pre-release, only while it is newer than stable.\n# 版本来源与 ELF 下载都锁在本仓库（用户 2026-12-13 指定：固件统一从 fork 来，\n# 不回退上游）。上游 itsPLK 只作为代码上游，不再参与发版判断。\n# A channel is skipped when our release was already built from the same payload and\n# the same firmware source. The release notes carry the marker\n",
+    },
+    {
+        "file": ".github/scripts/resolve-payload.sh",
+        "why": "版本来源锁在本仓库；pre 轨没发同一 tag 就跳过",
+        "old": "set -euo pipefail\n\nUP=itsPLK/ps5-webkit-autoloader\n: \"${REPO:?}\" \"${EVENT:?}\"\n\n",
+        "new": "set -euo pipefail\n\n: \"${REPO:?}\" \"${EVENT:?}\"\nUP=$REPO\n",
+    },
+    {
+        "file": ".github/scripts/resolve-payload.sh",
+        "why": "版本来源锁在本仓库；pre 轨没发同一 tag 就跳过",
+        "old": ": \"${REPO:?}\" \"${EVENT:?}\"\nUP=$REPO\n# Everything that ends up in the image. CI-only files (workflows, scripts) are left\n# out on purpose, so tweaking the pipeline does not rebuild identical firmware.\n",
+        "new": ": \"${REPO:?}\" \"${EVENT:?}\"\nUP=$REPO\n\n# Everything that ends up in the image. CI-only files (workflows, scripts) are left\n# out on purpose, so tweaking the pipeline does not rebuild identical firmware.\n",
+    },
+    {
+        "file": ".github/scripts/resolve-payload.sh",
+        "why": "版本来源锁在本仓库；pre 轨没发同一 tag 就跳过",
+        "old": "# Everything that ends up in the image. CI-only files (workflows, scripts) are left\n# out on purpose, so tweaking the pipeline does not rebuild identical firmware.\n# host/packed is left out too: CI repacks it from itsPLK every build and commits the\n# stable copy back, so including it would rebuild forever.\nFW=$(git ls-tree HEAD -- firmware host/installer pack vendor Makefile install-deps.sh .gitmodules .github/release-notes.md | sha256sum | cut -c1-12)\n",
+        "new": "# Everything that ends up in the image. CI-only files (workflows, scripts) are left\n# out on purpose, so tweaking the pipeline does not rebuild identical firmware.\n# host/packed is left out too: CI repacks it from our fork every build and commits the\n# stable copy back, so including it would rebuild forever.\nFW=$(git ls-tree HEAD -- firmware host/installer pack vendor Makefile install-deps.sh .gitmodules .github/release-notes.md | sha256sum | cut -c1-12)\n",
+    },
+    {
+        "file": ".github/scripts/resolve-payload.sh",
+        "why": "版本来源锁在本仓库；pre 轨没发同一 tag 就跳过",
+        "old": "  if [[ \"$date\" > \"$stable_date\" ]]; then pre_tag=$tag; fi\nfi\necho \"itsPLK stable: $stable_tag\"\necho \"itsPLK pre:    ${pre_tag:-none newer than stable}\"\n\nshort_sha() {\n",
+        "new": "  if [[ \"$date\" > \"$stable_date\" ]]; then pre_tag=$tag; fi\nfi\necho \"payload stable: $stable_tag\"\necho \"payload pre:    ${pre_tag:-none newer than stable}\"\n\nshort_sha() {\n",
+    },
+    {
+        "file": ".github/scripts/resolve-payload.sh",
+        "why": "版本来源锁在本仓库；pre 轨没发同一 tag 就跳过",
+        "old": "\nadd stable \"$stable_tag\" stable\nif [ -n \"$pre_tag\" ]; then add pre \"$pre_tag\" pre-release; fi\n\njoin() { local IFS=,; echo \"[$*]\"; }\n",
+        "new": "\nadd stable \"$stable_tag\" stable\nif [ -n \"$pre_tag\" ]; then\n  # 固件统一从本仓库下载（用户 2026-12-13 指定，不回退上游）。\n  # 上游发了更新的预发行、但本仓库还没发同一个 tag 时，这一轨没有 ELF 可打包，\n  # 直接跳过 —— 否则 pack 会 404，把 prepare/compile/release 整串拖成红。\n  if gh api \"repos/$REPO/releases/tags/$pre_tag\" >/dev/null 2>&1; then\n    add pre \"$pre_tag\" pre-release\n  else\n    echo \"pre: $pre_tag is newer than stable but not published on $REPO, skipping\"\n  fi\nfi\n\njoin() { local IFS=,; echo \"[$*]\"; }\n",
+    },
+    {
+        "file": ".github/workflows/firmware.yml",
+        "why": "页面源码从我们 fork 签出 + release 标题用产品名（用户指定固件只从 fork 来）",
+        "old": "          persist-credentials: false\n\n      - name: Checkout itsPLK payload\n        uses: actions/checkout@v4\n        with:\n",
+        "new": "          persist-credentials: false\n\n      - name: Checkout payload (our fork)\n        uses: actions/checkout@v4\n        with:\n",
+    },
+    {
+        "file": ".github/workflows/firmware.yml",
+        "why": "页面源码从我们 fork 签出 + release 标题用产品名（用户指定固件只从 fork 来）",
+        "old": "        uses: actions/checkout@v4\n        with:\n          repository: itsPLK/ps5-webkit-autoloader\n          ref: ${{ matrix.ref }}\n          path: webkit-autoloader\n",
+        "new": "        uses: actions/checkout@v4\n        with:\n          # 页面源码也取我们自己的仓库：这样打进去的页面是汉化版，\n          # 与「固件统一从 fork 来」保持一致（用户 2026-12-13 指定）。\n          repository: q1378659137/ps5-webkit-autoloader\n          ref: ${{ matrix.ref }}\n          path: webkit-autoloader\n",
+    },
+    {
+        "file": ".github/workflows/firmware.yml",
+        "why": "页面源码从我们 fork 签出 + release 标题用产品名（用户指定固件只从 fork 来）",
+        "old": "          if [ -z \"$VER\" ] || [ -z \"$PSHA\" ] || [ -z \"$REF_TAG\" ]; then echo \"bad payload version: $PAYLOAD $REF\" >&2; exit 1; fi\n          if [ \"$CHANNEL\" = pre ]; then\n            TITLE=\"itsPLK ${VER} (pre-release)\"; DROP=stable; FLAGS=(--prerelease --latest=false)\n          else\n            TITLE=\"itsPLK ${VER} (${PSHA})\"; DROP=pre; FLAGS=(--latest)\n",
+        "new": "          if [ -z \"$VER\" ] || [ -z \"$PSHA\" ] || [ -z \"$REF_TAG\" ]; then echo \"bad payload version: $PAYLOAD $REF\" >&2; exit 1; fi\n          if [ \"$CHANNEL\" = pre ]; then\n            TITLE=\"WebKit Autoloader ${VER} (pre-release)\"; DROP=stable; FLAGS=(--prerelease --latest=false)\n          else\n            TITLE=\"WebKit Autoloader ${VER} (${PSHA})\"; DROP=pre; FLAGS=(--latest)\n",
+    },
+    {
+        "file": ".github/release-notes.md",
+        "why": "release 说明的链接与措辞指向本 fork",
+        "old": "<!-- pre -->\n> [!WARNING]\n> **Test build.** This packs itsPLK's [{{VER}}](https://github.com/itsPLK/ps5-webkit-autoloader/releases/tag/v{{VER}}) pre-release, which may have bugs or unfinished changes. For the stable build, use the [latest release](https://github.com/{{REPO}}/releases/latest). Payload feedback goes to itsPLK's [discussions](https://github.com/itsPLK/ps5-webkit-autoloader/discussions).\n\n<!-- /pre -->\n",
+        "new": "<!-- pre -->\n> [!WARNING]\n> **Test build.** This packs this fork's [{{VER}}](https://github.com/q1378659137/ps5-webkit-autoloader/releases/tag/v{{VER}}) pre-release, which may have bugs or unfinished changes. For the stable build, use the [latest release](https://github.com/{{REPO}}/releases/latest). Payload feedback goes to this fork's [issues](https://github.com/q1378659137/ps5-webkit-autoloader/issues).\n\n<!-- /pre -->\n",
+    },
+    {
+        "file": ".github/release-notes.md",
+        "why": "release 说明的链接与措辞指向本 fork",
+        "old": "\n<!-- /pre -->\nESP32 firmware that serves [itsPLK's WebKit Autoloader](https://github.com/itsPLK/ps5-webkit-autoloader) **{{VER}}** to the PS5 over its own Wi-Fi, `ESP32_PORTAL`.\n\n## Flash it\n",
+        "new": "\n<!-- /pre -->\nESP32 firmware that serves [WebKit Autoloader](https://github.com/q1378659137/ps5-webkit-autoloader) **{{VER}}** to the PS5 over its own Wi-Fi, `ESP32_PORTAL`.\n\n## Flash it\n",
+    },
+    {
+        "file": ".github/release-notes.md",
+        "why": "release 说明的链接与措辞指向本 fork",
+        "old": "\n<!-- stable -->\n**Easiest:** open the [web flasher](https://percdotdev.github.io/ps5-webkit-autoloader-esp32/) in Chrome or Edge. Choose your board, plug it in holding **BOOT**, press Install. It writes this release, checks it and restarts the board into the portal.\n<!-- /stable -->\n<!-- pre -->\n",
+        "new": "\n<!-- stable -->\n**Easiest:** open the [web flasher](https://q1378659137.github.io/ps5-webkit-autoloader-esp32/) in Chrome or Edge. Choose your board, plug it in holding **BOOT**, press Install. It writes this release, checks it and restarts the board into the portal.\n<!-- /stable -->\n<!-- pre -->\n",
+    },
+    {
+        "file": ".github/release-notes.md",
+        "why": "release 说明的链接与措辞指向本 fork",
+        "old": "<!-- /stable -->\n<!-- pre -->\n**Easiest:** download the file for your board below, open the [web flasher](https://percdotdev.github.io/ps5-webkit-autoloader-esp32/) in Chrome or Edge, and drop it in **More options** at the Install step. The flasher's own Install button writes the stable release, not this one.\n<!-- /pre -->\n\n",
+        "new": "<!-- /stable -->\n<!-- pre -->\n**Easiest:** download the file for your board below, open the [web flasher](https://q1378659137.github.io/ps5-webkit-autoloader-esp32/) in Chrome or Edge, and drop it in **More options** at the Install step. The flasher's own Install button writes the stable release, not this one.\n<!-- /pre -->\n\n",
+    },
+    {
+        "file": ".github/release-notes.md",
+        "why": "release 说明的链接与措辞指向本 fork",
+        "old": "Plug the board into the PS5, join `ESP32_PORTAL` (password `12345678`), then open **Settings → Guide and Tips → User’s Guide**. Full steps are in the [README](https://github.com/{{REPO}}#use-it-on-the-ps5).\n\nSupported PS5 versions are listed in [itsPLK’s README](https://github.com/itsPLK/ps5-webkit-autoloader#readme).\n\n## Inside\n",
+        "new": "Plug the board into the PS5, join `ESP32_PORTAL` (password `12345678`), then open **Settings → Guide and Tips → User’s Guide**. Full steps are in the [README](https://github.com/{{REPO}}#use-it-on-the-ps5).\n\nSupported PS5 versions are listed in [itsPLK’s README](https://github.com/q1378659137/ps5-webkit-autoloader#readme).\n\n## Inside\n",
+    },
+    {
+        "file": ".github/release-notes.md",
+        "why": "release 说明的链接与措辞指向本 fork",
+        "old": "## Inside\n\n- Payload: itsPLK/ps5-webkit-autoloader {{VER}}, commit [`{{PSHA}}`](https://github.com/itsPLK/ps5-webkit-autoloader/commit/{{PSHA}})\n- Firmware: commit [`{{SHORT}}`](https://github.com/{{REPO}}/commit/{{SHA}})\n\n",
+        "new": "## Inside\n\n- Payload: itsPLK/ps5-webkit-autoloader {{VER}}, commit [`{{PSHA}}`](https://github.com/q1378659137/ps5-webkit-autoloader/commit/{{PSHA}})\n- Firmware: commit [`{{SHORT}}`](https://github.com/{{REPO}}/commit/{{SHA}})\n\n",
     },
 ]
 
@@ -335,7 +439,9 @@ def purge(path: Path) -> None:
 
 def backup(dest: Path) -> Path:
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    target = dest.parent / f"{dest.name}_bak_{stamp}.zip"
+    TMP_ROOT.mkdir(parents=True, exist_ok=True)
+    target = TMP_ROOT / "backups" / f"{dest.name}_bak_{stamp}.zip"
+    target.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as zf:
         for p in dest.rglob("*"):
             if p.is_file():
@@ -344,7 +450,8 @@ def backup(dest: Path) -> Path:
 
 
 def clone(upstream: str, ref: str | None) -> Path:
-    tmp = Path(tempfile.mkdtemp(prefix="zh-upstream-"))
+    TMP_ROOT.mkdir(parents=True, exist_ok=True)
+    tmp = Path(tempfile.mkdtemp(prefix="zh-upstream-", dir=str(TMP_ROOT)))
     repo = tmp / "repo"
     cmd = ["git", "clone", "--depth", "1"]
     if ref:
